@@ -29,7 +29,7 @@ No sensor? Tap **Demo mode** to try the game with a slider. Demo races are not s
 
 ## How it plays
 
-- **Your cadence is your speed.** 80 RPM is about 30 km/h of virtual speed.
+- **Your cadence is your speed.** Pick a **gear** in the lobby: Light (80 RPM ≈ 30 km/h), Medium (60 RPM ≈ 30 km/h, default) or Heavy (48 RPM ≈ 30 km/h). Heavier gear means you can pedal slower with more resistance on the bike.
 - **3D ride view** (default): you see the road from the saddle, over your handlebars. Pick **Side view** in the lobby (or tap the view button mid-race) for the classic view.
 - **Steering** (3D view only), chosen in the lobby:
   - **Touch:** hold the big ◀ ▶ buttons, or the left or right half of the road.

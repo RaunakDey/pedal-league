@@ -74,6 +74,12 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
       <button data-v="1">Normal</button>
       <button data-v="1.05">Hard</button>
     </div>
+    <div class="seg" id="gearSeg" style="margin-top:8px">
+      <button data-v="0.37">Light<small>80 rpm = 30</small></button>
+      <button data-v="0.5">Medium<small>60 rpm = 30</small></button>
+      <button data-v="0.62">Heavy<small>48 rpm = 30</small></button>
+    </div>
+    <p class="note">Gear: how far one pedal turn takes you (km/h). Heavier gear = pedal slower, add resistance on the bike.</p>
     <p class="note" id="ghostLine"></p>
   </div>
 
@@ -187,7 +193,7 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
 <script>
 {
 const $=id=>document.getElementById(id);
-const K=0.37;               // virtual km/h per rpm
+let K=0.37;                 // virtual km/h per rpm; set from S.gear at race start (v5.2)
 const SEASON_END='2027-01-11';
 const PTS=[10,8,6,5,4,3];
 const BOTS=[
@@ -211,7 +217,8 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 let S=load()||{};
 S.points=S.points||Object.fromEntries([YOU,...BOTS].map(r=>[r.id,0]));
 S.races=S.races||[]; S.best=S.best||{}; S.dist=S.dist||20; S.diff=S.diff||1;
-S.view=S.view||'3d'; S.steer=S.steer||'touch';
+S.view=S.view||'3d'; S.steer=S.steer||'touch'; S.gear=S.gear||0.5;
+K=S.gear;
 
 function baseline(){ // km/h, from last 3 finished races
   const r=S.races.slice(-3);
@@ -232,6 +239,7 @@ function drawLobby(){
   $('seasonLine').textContent=dl>=0?`Season finale Jan 11 · ${dl} day${dl===1?'':'s'} left · rival pace ${baseline().toFixed(1)} km/h`:`Season over. Final standings below.`;
   document.querySelectorAll('#distSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d===S.dist));
   document.querySelectorAll('#diffSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.diff));
+  document.querySelectorAll('#gearSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.gear));
   document.querySelectorAll('#viewSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view));
   document.querySelectorAll('#steerSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.steer));
   $('steerSeg').classList.toggle('hide',S.view!=='3d');
@@ -245,12 +253,23 @@ function drawLobby(){
   $('recent').innerHTML=S.races.slice(-6).reverse().map(r=>`<tr><td>${r.date}</td><td>${r.dist} km</td><td>P${r.place}</td><td class="n">${fmt(r.time)}</td><td class="n">${Math.round(r.avgRpm)} rpm</td></tr>`).join('')||'<tr><td style="color:var(--dim)">No races yet</td></tr>';
 }
 $('distSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.dist=+b.dataset.d;save();drawLobby()});
+$('gearSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.gear=+b.dataset.v;K=S.gear;save();drawLobby()});
 $('viewSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.view=b.dataset.v;save();drawLobby()});
 $('steerSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.steer=b.dataset.v;if(S.steer==='tilt')askTilt();save();drawLobby()});
 $('diffSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.diff=+b.dataset.v;save();drawLobby()});
 
 // ---------- sensor ----------
 let rpm=0, demo=false, lastRev=null, lastWheel=null, speedMode=false, lastChange=0, dev=null;
+// v5.2: some sensors keep counting turns at high cadence but their own timestamp stalls or jumps.
+// Then fall back to turns per phone-clock time over the last 4 s instead of dropping the reading.
+let revTot=0, hist=[];
+function pickRpm(dr,dt,now){
+  revTot+=dr; hist.push([now,revTot]); while(hist.length>2&&now-hist[0][0]>4000) hist.shift();
+  const inst=dt>0?dr/dt*60:Infinity;
+  if(inst<220) return inst;
+  const a=hist[0], span=(now-a[0])/60000, w=span>0.015?(revTot-a[1])/span:0;
+  return w<220?w:0;
+}
 function setSensor(t,cls){const el=$('sensorState');el.textContent=t;el.className=cls||''}
 function onData(e){
   const v=e.target.value, f=v.getUint8(0); let o=1;
@@ -263,7 +282,7 @@ function onData(e){
     if(!speedMode){speedMode=true;setSensor('Connected in speed mode: reading pedal turns. Pedal to check RPM.','ok')}
     if(lastWheel){
       const dr=(wr-lastWheel.revs+4294967296)%4294967296, dt=((wt-lastWheel.t+65536)%65536)/1024;
-      if(dr>0&&dt>0){const inst=dr/dt*60; if(inst<220){rpm=rpm?rpm*0.4+inst*0.6:inst} lastChange=wnow}
+      if(dr>0){const inst=pickRpm(dr,dt,wnow); if(inst>0){rpm=rpm?rpm*0.4+inst*0.6:inst} lastChange=wnow}
     } else lastChange=wnow;
     lastWheel={revs:wr,t:wt};
     return;
@@ -271,7 +290,7 @@ function onData(e){
   const revs=v.getUint16(o,true), t=v.getUint16(o+2,true), now=performance.now();
   if(lastRev){
     const dr=(revs-lastRev.revs+65536)%65536, dt=((t-lastRev.t+65536)%65536)/1024;
-    if(dr>0&&dt>0){const inst=dr/dt*60; if(inst<220){rpm=rpm?rpm*0.4+inst*0.6:inst} lastChange=now}
+    if(dr>0){const inst=pickRpm(dr,dt,now); if(inst>0){rpm=rpm?rpm*0.4+inst*0.6:inst} lastChange=now}
   } else lastChange=now;
   lastRev={revs,t};
 }
@@ -305,7 +324,7 @@ async function link(){
     const ch=await srv.getCharacteristic('csc_measurement');
     await ch.startNotifications();
     ch.addEventListener('characteristicvaluechanged',onData);
-    demo=false; lastRev=null; lastWheel=null; speedMode=false;
+    demo=false; lastRev=null; lastWheel=null; speedMode=false; hist=[];
     setSensor('Connected: '+(dev.name||'cadence sensor')+'. Pedal to check RPM.','ok');
   }catch(err){setSensor('Could not connect: '+(err.message||err),'bad')}
 }
