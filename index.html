@@ -56,6 +56,10 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
       <button id="demoBtn" class="alt">Demo mode</button>
     </div>
     <p id="sensorState">Not connected</p>
+    <details style="margin-top:8px"><summary class="note">Sensor log (for troubleshooting)</summary>
+      <button id="logBtn" class="alt" style="margin-top:8px">Copy sensor log</button>
+      <textarea id="logTxt" class="hide" readonly style="width:100%;height:80px;margin-top:8px;font:11px monospace;background:var(--bg);color:var(--dim)"></textarea>
+    </details>
   </div>
 
   <div class="card">
@@ -250,6 +254,7 @@ let rpm=0, demo=false, lastRev=null, lastWheel=null, speedMode=false, lastChange
 function setSensor(t,cls){const el=$('sensorState');el.textContent=t;el.className=cls||''}
 function onData(e){
   const v=e.target.value, f=v.getUint8(0); let o=1;
+  slog([Math.round(performance.now()),...new Uint8Array(v.buffer,v.byteOffset,v.byteLength)]);
   if(f&1) o+=6;
   if(!(f&2)){
     // Speed mode (green): sensor strapped to the crank, so each "wheel" turn is one pedal turn.
@@ -270,7 +275,21 @@ function onData(e){
   } else lastChange=now;
   lastRev={revs,t};
 }
-setInterval(()=>{if(!demo&&performance.now()-lastChange>2500) rpm=0},500);
+// v5.1: the sensor sometimes loses count when you spin fast. Hold speed through short gaps, then ease to 0.
+let held=false;
+setInterval(()=>{
+  if(demo) return;
+  const q=performance.now()-lastChange;
+  if(q>2500&&rpm>0&&!held){held=true;slog(['gap',Math.round(performance.now()),Math.round(rpm)]);
+    if(rpm>=85&&R&&!$('race').classList.contains('hide'))flash('Sensor lost count at '+Math.round(rpm)+' rpm. Speed held, keep going.','on',3)}
+  if(q<=2500) held=false;
+  if(q>8000) rpm=0; else if(q>5000) rpm=rpm*0.75<5?0:rpm*0.75;
+},500);
+// sensor log (last 400 packets + gaps), kept apart from the save
+const SLOG=(()=>{try{return JSON.parse(localStorage.getItem('pedal-league-sensorlog'))||[]}catch(e){return []}})();
+function slog(x){SLOG.push(x);if(SLOG.length>400)SLOG.shift()}
+setInterval(()=>{if(dev)try{localStorage.setItem('pedal-league-sensorlog',JSON.stringify(SLOG))}catch(e){}},10000);
+$('logBtn').onclick=()=>{const t=JSON.stringify(SLOG);$('logTxt').value=t;$('logTxt').classList.remove('hide');try{navigator.clipboard.writeText(t).then(()=>$('logBtn').textContent='Copied. Paste it to Claude.').catch(()=>{})}catch(e){}};
 async function connect(){
   if(!navigator.bluetooth){setSensor('This browser has no Bluetooth access. On iPhone, open this page in the Bluefy browser.','bad');return}
   try{
