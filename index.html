@@ -42,6 +42,7 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px}
 #startBtn{width:100%;font-size:22px;min-height:60px;margin-top:4px}
 .note{color:var(--dim);font-size:13px;margin:6px 0 0}
+.seg.seg2{grid-template-columns:repeat(2,minmax(0,1fr))}
 </style>
 <section id="lobby">
   <p class="tag">Highway Season</p>
@@ -70,6 +71,20 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
       <button data-v="1.05">Hard</button>
     </div>
     <p class="note" id="ghostLine"></p>
+  </div>
+
+  <div class="card">
+    <h2>Ride view</h2>
+    <div class="seg seg2" id="viewSeg">
+      <button data-v="3d">3D ride<small>first person</small></button>
+      <button data-v="side">Side view<small>classic</small></button>
+    </div>
+    <div class="seg" id="steerSeg" style="margin-top:8px">
+      <button data-v="touch">Touch<small>&#9664; &#9654; buttons</small></button>
+      <button data-v="tilt">Tilt<small>lean phone</small></button>
+      <button data-v="auto">Auto<small>just pedal</small></button>
+    </div>
+    <p class="note" id="viewNote"></p>
   </div>
 
   <button id="startBtn">Start race</button>
@@ -118,7 +133,12 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
 #banner.red{background:var(--hot);color:#fff}
 #demoBox{background:var(--panel);border-radius:12px;padding:8px 12px}
 #demoBox input{width:100%;height:36px}
-.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.controls button{padding:0 4px;font-size:15px}
+#cv3d{display:block;width:100%;aspect-ratio:400/250;border-radius:14px;background:#2b1640;touch-action:none;-webkit-user-select:none;user-select:none}
+.steer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.steer button{min-height:64px;font-size:22px;touch-action:none;-webkit-user-select:none;user-select:none}
+.steer button.on{background:var(--warn);color:#111}
 </style>
 <section id="race" class="hide">
   <div class="hud">
@@ -126,7 +146,8 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
     <div id="clock">0:00<small>race time</small></div>
     <div id="remain">–<small>to finish</small></div>
   </div>
-  <div id="roadWrap"><svg id="scene" viewBox="0 0 400 220" aria-label="Road view with riders"></svg><div id="edgeL" class="edge"></div><div id="edgeR" class="edge"></div><div id="banner"></div></div>
+  <div id="roadWrap"><canvas id="cv3d" class="hide" aria-label="First-person road view"></canvas><svg id="scene" viewBox="0 0 400 220" aria-label="Road view with riders"></svg><div id="edgeL" class="edge"></div><div id="edgeR" class="edge"></div><div id="banner"></div></div>
+  <div id="steerRow" class="steer hide"><button id="stL" class="alt">&#9664; Left</button><button id="stR" class="alt">Right &#9654;</button></div>
   <div id="mapWrap"><svg id="map" viewBox="0 0 300 120" aria-label="Course map"></svg><div id="lap"></div></div>
   <div class="gaps">
     <div class="gap"><small id="aheadName">Ahead</small><b id="aheadGap">–</b><em id="aheadSec">&nbsp;</em></div>
@@ -140,6 +161,7 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
   <div id="demoBox" class="hide"><small style="color:var(--dim)">Demo cadence: <span id="demoVal">80</span> rpm</small><input id="demoRange" type="range" min="0" max="120" value="80"></div>
   <div class="controls">
     <button id="pauseBtn" class="alt">Pause</button>
+    <button id="viewBtn" class="alt">Side view</button>
     <button id="soundBtn" class="alt">Sound</button>
     <button id="quitBtn" class="alt">Abandon</button>
   </div>
@@ -185,6 +207,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 let S=load()||{};
 S.points=S.points||Object.fromEntries([YOU,...BOTS].map(r=>[r.id,0]));
 S.races=S.races||[]; S.best=S.best||{}; S.dist=S.dist||20; S.diff=S.diff||1;
+S.view=S.view||'3d'; S.steer=S.steer||'touch';
 
 function baseline(){ // km/h, from last 3 finished races
   const r=S.races.slice(-3);
@@ -205,12 +228,21 @@ function drawLobby(){
   $('seasonLine').textContent=dl>=0?`Season finale Jan 11 · ${dl} day${dl===1?'':'s'} left · rival pace ${baseline().toFixed(1)} km/h`:`Season over. Final standings below.`;
   document.querySelectorAll('#distSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d===S.dist));
   document.querySelectorAll('#diffSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.diff));
+  document.querySelectorAll('#viewSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.view));
+  document.querySelectorAll('#steerSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.steer));
+  $('steerSeg').classList.toggle('hide',S.view!=='3d');
+  $('viewNote').textContent=S.view!=='3d'?'Classic side view, no steering.':
+    S.steer==='touch'?'Hold \u25C0 \u25B6 (or the left or right half of the road) to steer. Curves push you wide, and off the asphalt you are 25% slower. Sit 2\u201312 m behind a rival to draft (+4%).':
+    S.steer==='tilt'?'Lean the phone left or right to steer. "Straight" is how the phone is held when you tap Start. The \u25C0 \u25B6 buttons still work. If tilt does nothing, pick Touch.':
+    'Auto-steer keeps you on the road and around riders. Just pedal.';
   const g=S.best[S.dist];
   $('ghostLine').textContent=g?`Ghost: your best ${S.dist} km is ${fmt(g.time)}. It rides with you.`:`No ghost yet for ${S.dist} km. Finish one and it'll chase you next time.`;
   $('standings').innerHTML=standingsRows();
   $('recent').innerHTML=S.races.slice(-6).reverse().map(r=>`<tr><td>${r.date}</td><td>${r.dist} km</td><td>P${r.place}</td><td class="n">${fmt(r.time)}</td><td class="n">${Math.round(r.avgRpm)} rpm</td></tr>`).join('')||'<tr><td style="color:var(--dim)">No races yet</td></tr>';
 }
 $('distSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.dist=+b.dataset.d;save();drawLobby()});
+$('viewSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.view=b.dataset.v;save();drawLobby()});
+$('steerSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.steer=b.dataset.v;if(S.steer==='tilt')askTilt();save();drawLobby()});
 $('diffSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.diff=+b.dataset.v;save();drawLobby()});
 
 // ---------- sensor ----------
@@ -359,6 +391,12 @@ function initScene(){
 function drawScene(gd,aId,bId){
   const now=performance.now(), dt=Math.min(0.2,(now-SC.last)/1000); SC.last=now;
   const run=R.paused?0:1, me=R.me.d, W=60, left=[], right=[];
+  const riders0=[{id:'you',d:me},...R.bots.map(b=>({id:b.id,d:b.d}))];
+  if(gd!==null&&SC.figs.ghost) riders0.push({id:'ghost',d:gd});
+  if(is3d()){
+    try{draw3d(gd);V3.err=0}catch(err){console.error(err);if(++V3.err>3){V3.broken=true;S.view='side';save();applyView();flash('3D view failed on this device. Switched to side view.','red',4)}}
+    drawMap(riders0,me); return;
+  }
   SC.trees.setAttribute('transform',`translate(${-((me*1.2)%80).toFixed(1)},0)`);
   SC.dash.setAttribute('transform',`translate(${-((me*6)%46).toFixed(1)},0)`);
   const riders=[{id:'you',d:me,cad:rpm,name:'You'},...R.bots.map(b=>({id:b.id,d:b.d,cad:b.fin!==null?0:(b.v*botMult0(b))*3.6/K,name:b.name}))];
@@ -375,9 +413,234 @@ function drawScene(gd,aId,bId){
   }
   $('edgeL').innerHTML=left.length?'◀ '+left.join('<br>◀ '):'';
   $('edgeR').innerHTML=right.length?right.join(' ▶<br>')+' ▶':'';
+  drawMap(riders,me);
+}
+function drawMap(riders,me){
   for(const r of riders){const c=SC.dots[r.id];if(!c)continue;const pt=SC.tr.getPointAtLength((r.d%SC.lapLen)/SC.lapLen*SC.len);c.setAttribute('cx',pt.x.toFixed(1));c.setAttribute('cy',pt.y.toFixed(1))}
   $('lap').textContent=`Lap ${Math.min(SC.laps,Math.floor(me/SC.lapLen)+1)}/${SC.laps}`;
 }
+// ---------- 3D ride view (v5): first-person pseudo-3D road on a 2D canvas ----------
+const ROADW=4, SEG=2, DRAW=150, CW=400, CH=250, HOR=100, FL=290, EYE=1.45, KAP=0.0025;
+const LANES=[-2.8,-1.4,1.4,2.8,2.1];
+let V3=null, steerTouch=0, steerKey=0, tiltG=null, tiltZero=null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function hash(i){const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)}
+function curveAt(d){const a=0.9*Math.sin(d/520)+0.55*Math.sin(d/233+1.3),m=Math.abs(a)-0.3;return m<=0?0:Math.sign(a)*Math.min(1,m/0.9)} // -1..1, with straights
+function hillAt(d){return 9*Math.sin(d/380)+4*Math.sin(d/150+0.7)} // visual only
+function is3d(){return S.view==='3d'&&!!V3&&!V3.broken}
+function initV3(){
+  if(V3) return;
+  const cv=$('cv3d'); let ctx=null; try{ctx=cv.getContext('2d')}catch(e){}
+  V3={cv,ctx,dpr:Math.min(2,window.devicePixelRatio||1),broken:!ctx,err:0,last:performance.now(),bgX:0,ang:0,gAng:0};
+}
+function applyView(){
+  const v=is3d();
+  $('scene').classList.toggle('hide',v); $('cv3d').classList.toggle('hide',!v);
+  $('steerRow').classList.toggle('hide',!(v&&S.steer!=='auto'));
+  $('viewBtn').textContent=v?'Side view':'3D view';
+  $('edgeL').innerHTML='';$('edgeR').innerHTML='';
+}
+// steering input: touch/keys override tilt
+function askTilt(){try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function')DeviceOrientationEvent.requestPermission().catch(()=>{})}catch(e){}}
+window.addEventListener('deviceorientation',e=>{if(e.gamma==null)return;const a=(screen.orientation&&screen.orientation.angle)||window.orientation||0;tiltG=a==90?e.beta:(a==-90||a==270)?-e.beta:e.gamma});
+function steerIn(){
+  const t=steerTouch||steerKey; if(t) return t;
+  if(S.steer==='tilt'&&tiltG!==null){if(tiltZero===null)tiltZero=tiltG;const g=tiltG-tiltZero,a=Math.abs(g);return a<3?0:clamp(Math.sign(g)*(a-3)/14,-1,1)}
+  return 0;
+}
+function holdBtn(btn,v){
+  const on=e=>{e.preventDefault();steerTouch=v;btn.classList.add('on')}, off=()=>{if(steerTouch===v)steerTouch=0;btn.classList.remove('on')};
+  btn.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(n=>btn.addEventListener(n,off));
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+}
+holdBtn($('stL'),-1); holdBtn($('stR'),1);
+$('cv3d').addEventListener('pointerdown',e=>{if(S.steer==='auto')return;e.preventDefault();steerTouch=e.offsetX<$('cv3d').clientWidth/2?-1:1});
+['pointerup','pointercancel','pointerleave'].forEach(n=>$('cv3d').addEventListener(n,()=>{steerTouch=0}));
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')steerKey=-1;if(e.key==='ArrowRight')steerKey=1});
+addEventListener('keyup',e=>{if((e.key==='ArrowLeft'&&steerKey<0)||(e.key==='ArrowRight'&&steerKey>0))steerKey=0});
+
+// lateral physics; returns your effective speed (m/s)
+function ride3d(v,dt){
+  const me=R.me, auto=S.steer==='auto';
+  R.bots.forEach((b,i)=>{
+    let tx=b.lane+0.35*Math.sin(R.t/9+i*2); const rel=b.d-me.d;
+    if(rel<0.5&&rel>-8&&Math.abs(tx-me.x)<1.3) tx=me.x+(tx>=me.x?1.4:-1.4); // riders coming past go around you
+    tx=clamp(tx,-ROADW+0.6,ROADW-0.6); b.x+=(tx-b.x)*Math.min(1,dt*1.2);
+  });
+  let st;
+  if(auto){
+    let tx=0;
+    for(const b of R.bots){const rel=b.d-me.d;if(b.fin===null&&rel>0&&rel<25&&Math.abs(b.x-tx)<1.1)tx=b.x>tx?b.x-1.5:b.x+1.5}
+    tx=clamp(tx,-ROADW+0.8,ROADW-0.8); st=clamp((tx-me.x)*1.5,-1,1); me.st=st; me.x+=st*3.2*dt;
+  }else{
+    st=steerIn(); me.st+=(st-me.st)*Math.min(1,dt*10);
+    me.x+=me.st*3.2*dt-curveAt(me.d)*v*0.14*dt; // curves push you wide
+  }
+  me.x=clamp(me.x,-ROADW-2.5,ROADW+2.5);
+  me.roll=-me.st*0.05+curveAt(me.d)*0.04*Math.min(1,v/8);
+  let m=1; me.off=Math.abs(me.x)>ROADW-0.2; if(me.off) m=0.75;
+  me.draft=null; me.block=null;
+  for(const b of R.bots){
+    if(b.fin!==null) continue;
+    const rel=b.d-me.d, dx=Math.abs(b.x-me.x);
+    if(rel>0&&rel<1.6&&dx<0.65) me.block=b; else if(rel>=1.6&&rel<12&&dx<0.9&&!me.draft) me.draft=b;
+  }
+  if(me.draft&&!me.off) m*=1.04;
+  let ve=v*m;
+  if(me.block){const bv=me.block.v*(me.block.lastM||1);if(ve>bv)ve=bv}
+  if(me.off&&v>0&&R.t>(R.hintOff||3)){R.hintOff=R.t+12;flash('Off the road: 25% slower. Steer back onto the asphalt.','red',2.5)}
+  else if(me.block&&R.t>(R.hintBlk||3)){R.hintBlk=R.t+12;flash('Stuck behind '+me.block.name+'. Steer around to pass.','on',2.5)}
+  return ve;
+}
+
+// drawing
+const FOGC=[255,150,96];
+const C3={sandA:[201,138,85],sandB:[188,124,74],roadA:[60,55,66],roadB:[53,49,60],rumA:[226,210,188],rumB:[178,58,62],dash:[255,178,30]};
+const MESA=[[0,-18],[40,-18],[48,-30],[100,-30],[108,-12],[180,-12],[186,-24],[240,-24],[250,-8],[320,-8],[330,-34],[380,-34],[392,-14],[460,-14],[468,-26],[530,-26],[540,-10],[620,-10],[628,-28],[690,-28],[700,-12],[800,-18]];
+function mixc(a,t){return `rgb(${a[0]+(FOGC[0]-a[0])*t|0},${a[1]+(FOGC[1]-a[1])*t|0},${a[2]+(FOGC[2]-a[2])*t|0})`}
+function rrect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
+function quad(c,x1,y1,w1,x2,y2,w2,col){y1+=0.8;c.fillStyle=col;c.beginPath();c.moveTo(x1-w1,y1);c.lineTo(x1+w1,y1);c.lineTo(x2+w2,y2);c.lineTo(x2-w2,y2);c.closePath();c.fill()}
+function drawRider(c,X,Y,s,r,ang,near){
+  const P=(x,y)=>[X+x*s,Y-y*s], box=(x,y,w,h)=>c.fillRect(X+x*s,Y-(y+h)*s,w*s,h*s);
+  c.globalAlpha=r.ghost?0.38:1; c.lineCap='round';
+  c.fillStyle='#0005';c.beginPath();c.ellipse(X,Y,0.45*s,0.07*s,0,0,7);c.fill();
+  c.fillStyle='#151515';box(-0.035,0,0.07,0.7);
+  for(const sd of [-1,1]){
+    const fy=0.38+0.17*Math.sin(ang+(sd>0?Math.PI:0)), h=P(sd*0.1,0.98), k=P(sd*0.17,(0.98+fy)/2+0.1), f=P(sd*0.13,fy);
+    c.strokeStyle='#222';c.lineWidth=0.15*s;c.beginPath();c.moveTo(...h);c.lineTo(...k);c.stroke();
+    c.strokeStyle='#d9a074';c.lineWidth=0.1*s;c.beginPath();c.moveTo(...k);c.lineTo(...f);c.stroke();
+  }
+  c.fillStyle='#111';box(-0.08,0.94,0.16,0.05);
+  c.fillStyle=r.c;c.beginPath();c.moveTo(...P(-0.17,0.95));c.lineTo(...P(0.17,0.95));c.lineTo(...P(0.22,1.38));c.lineTo(...P(-0.22,1.38));c.closePath();c.fill();
+  c.fillStyle='#222';box(-0.17,0.9,0.34,0.1);
+  c.strokeStyle='#d9a074';c.lineWidth=0.07*s;
+  for(const sd of [-1,1]){c.beginPath();c.moveTo(...P(sd*0.2,1.34));c.lineTo(...P(sd*0.27,1.08));c.stroke()}
+  c.fillStyle='#d9a074';box(-0.05,1.36,0.1,0.07);
+  c.fillStyle=r.c;c.beginPath();c.ellipse(X,Y-1.5*s,0.13*s,0.11*s,0,0,7);c.fill();
+  c.fillStyle='#0006';box(-0.015,1.42,0.03,0.18);
+  c.globalAlpha=1;
+  if(near){
+    const fs=Math.max(10,Math.min(15,0.3*s));
+    c.font=`700 ${fs}px Barlow,sans-serif`;c.textAlign='center';c.textBaseline='bottom';
+    c.lineWidth=3;c.strokeStyle='#000a';c.strokeText(r.name,X,Y-1.72*s);c.fillStyle=r.ghost?'#fff':'#fff';c.fillText(r.name,X,Y-1.72*s);
+  }
+}
+function cockpit(c,ang,moving){
+  const cx=CW/2, b=moving?Math.sin(ang*2)*1.2:0;
+  for(const sd of [-1,1]){
+    const lift=(1+Math.sin(ang+(sd>0?Math.PI:0)))/2, ky=CH+30-lift*38+b;
+    c.fillStyle='#2a2230';c.beginPath();c.ellipse(cx+sd*50,ky+22,24,24,0,0,7);c.fill();
+    c.fillStyle='#d9a074';c.beginPath();c.ellipse(cx+sd*46,ky,17,20,sd*0.2,0,7);c.fill();
+  }
+  c.fillStyle='#111';c.beginPath();c.ellipse(cx,CH+10+b,8,36,0,0,7);c.fill();
+  c.strokeStyle='#d8d8d8';c.lineWidth=4;c.beginPath();c.moveTo(cx-10,CH-40+b);c.lineTo(cx-10,CH);c.moveTo(cx+10,CH-40+b);c.lineTo(cx+10,CH);c.stroke();
+  c.fillStyle='#2a2a2a';c.fillRect(cx-7,CH-62+b,14,26);
+  c.lineCap='round';
+  const bar=()=>{c.beginPath();c.moveTo(cx-172,CH+4+b);c.quadraticCurveTo(cx-158,CH-52+b,cx-104,CH-54+b);c.lineTo(cx+104,CH-54+b);c.quadraticCurveTo(cx+158,CH-52+b,cx+172,CH+4+b);c.stroke()};
+  c.strokeStyle='#1a1a1a';c.lineWidth=11;bar();
+  c.strokeStyle='#4a4a52';c.lineWidth=2.5;c.save();c.translate(0,-3);bar();c.restore();
+  for(const sd of [-1,1]){
+    c.fillStyle='#151515';rrect(c,cx+sd*118-17,CH-66+b,34,22,8);c.fill();
+    c.fillStyle=YOU.c;c.fillRect(cx+sd*118-15,CH-48+b,30,4);
+  }
+  c.fillStyle='#101418';rrect(c,cx-32,CH-92+b,64,32,6);c.fill();c.strokeStyle='#555';c.lineWidth=1.5;c.stroke();
+  c.fillStyle=rpm<60?'#ff3d6e':'#3ddc84';c.font='800 20px "Barlow Condensed","Arial Narrow",sans-serif';c.textAlign='center';c.textBaseline='middle';
+  c.fillText(Math.round(rpm),cx-6,CH-75+b);c.fillStyle='#8a8f99';c.font='700 8px Barlow,sans-serif';c.fillText('RPM',cx+20,CH-73+b);
+}
+function draw3d(gd){
+  const V=V3,c=V.ctx,cv=V.cv,cw=cv.clientWidth; if(!cw) return;
+  const PW=Math.round(cw*V.dpr); if(cv.width!==PW){cv.width=PW;cv.height=Math.round(PW*CH/CW)}
+  const now=performance.now(), dt=Math.min(0.2,(now-V.last)/1000); V.last=now;
+  const run=R.paused?0:1, me=R.me.d, px=R.me.x||0, vms=(R.me.v||0)*run;
+  V.bgX+=curveAt(me)*vms*dt*2.2; V.ang+=run*rpm/60*2*Math.PI*dt; V.gAng+=run*(rpm||75)/60*2*Math.PI*dt;
+  const k=cv.width/CW; c.setTransform(k,0,0,k,0,0);
+  c.fillStyle='#2b1640';c.fillRect(0,0,CW,CH);
+  c.save();
+  const shake=R.me.off&&vms>0.5?(Math.random()-0.5)*2:0;
+  c.translate(CW/2,CH*0.8);c.rotate(R.me.roll||0);c.scale(1.08,1.08);c.translate(-CW/2,-CH*0.8+shake);
+  // sky, sun, mesas, far hills
+  const g=c.createLinearGradient(0,-30,0,HOR);[[0,'#2b1640'],[.5,'#7a2a5e'],[.85,'#ff6b4a'],[1,'#ffb84d']].forEach(([o,col])=>g.addColorStop(o,col));
+  c.fillStyle=g;c.fillRect(-40,-40,CW+80,HOR+42);
+  const sx=((CW*0.66-V.bgX*0.2)%(CW+200)+CW+200)%(CW+200)-100;
+  const sg=c.createLinearGradient(0,HOR-54,0,HOR+14);sg.addColorStop(0,'#ffe680');sg.addColorStop(1,'#ff4f6e');
+  c.fillStyle=sg;c.beginPath();c.arc(sx,HOR-18,34,0,7);c.fill();
+  c.fillStyle='#ff6b4a';for(let i=0;i<5;i++)c.fillRect(sx-40,HOR-34+i*7,80,1.4+i*0.6);
+  const mo=((-V.bgX*0.5)%800+800)%800; c.fillStyle='#4a1e3c';
+  for(const ox of [mo-800,mo]){c.beginPath();c.moveTo(ox,HOR+2);MESA.forEach(([x,y])=>c.lineTo(ox+x,HOR+y));c.lineTo(ox+800,HOR+2);c.closePath();c.fill()}
+  const ho=-V.bgX; c.fillStyle='#7a3b3a';c.beginPath();c.moveTo(-40,HOR+2);
+  for(let x=-40;x<=CW+40;x+=8)c.lineTo(x,HOR-5-4*Math.sin((x-ho)/37)-2.5*Math.sin((x-ho)/13));c.lineTo(CW+40,HOR+2);c.closePath();c.fill();
+  c.fillStyle=mixc(C3.sandA,0.85);c.fillRect(-40,HOR,CW+80,CH-HOR+40);
+  // road segments, near to far
+  const camY=hillAt(me)+EYE, base=Math.floor(me/SEG);
+  const proj=e=>{e.s=FL/e.z;e.X=CW/2+(e.x-px)*e.s;e.Y=HOR-(e.y-camY)*e.s;return e};
+  const E=[proj({z:0.3,x:0,y:hillAt(me),clip:CH+40})], spr=[];
+  let x=0,sl=0,zp=0,maxy=CH+40;
+  for(let n=1;n<=DRAW;n++){
+    const i=base+n, d=i*SEG, z=d-me, h=z-zp, kp=curveAt(d-SEG/2)*KAP;
+    x+=sl*h+0.5*kp*h*h; sl+=kp*h; zp=z;
+    const e=proj({z:Math.max(0.3,z),x,y:hillAt(d),clip:maxy}), a=E[n-1]; E.push(e);
+    if(e.Y<maxy){
+      const f=Math.pow(n/DRAW,1.4)*0.85, odd=i&1;
+      c.fillStyle=mixc(odd?C3.sandA:C3.sandB,f);c.fillRect(-40,e.Y,CW+80,maxy-e.Y+1);
+      quad(c,a.X,a.Y,a.s*ROADW*1.1,e.X,e.Y,e.s*ROADW*1.1,mixc(odd?C3.rumA:C3.rumB,f));
+      quad(c,a.X,a.Y,a.s*ROADW,e.X,e.Y,e.s*ROADW,mixc(odd?C3.roadA:C3.roadB,f));
+      if((i&3)<2) quad(c,a.X,a.Y,a.s*0.07,e.X,e.Y,e.s*0.07,mixc(C3.dash,f));
+      maxy=e.Y;
+    }
+    if(i%12===0) spr.push({z,e,k:'pole',side:-(ROADW+2.4)});
+    if(hash(i)<0.08) spr.push({z,e,k:'cactus',side:ROADW+1.8+hash(i+7)*14});
+    if(hash(i+500)<0.06) spr.push({z,e,k:'cactus',side:-(ROADW+3.5+hash(i+9)*14)});
+    if(d%1000===0&&d>0&&d<R.D) spr.push({z,e,k:'km',side:ROADW+1.6,t:Math.round((R.D-d)/1000)+' km'});
+    if(d===R.D) spr.push({z,e,k:'finish',side:0});
+  }
+  const at=z=>{const n=clamp(Math.ceil((z-E[1].z)/SEG)+1,1,E.length-1),b=E[n],a=E[n-1],t=b.z>a.z?clamp((z-a.z)/(b.z-a.z),0,1):1;return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,clip:b.clip}};
+  // riders
+  const left=[],right=[], view=DRAW*SEG-4;
+  const rid=R.bots.map(b=>({d:b.d,x:b.x,c:b.c,name:b.name,b,cad:b.fin!==null?0:b.v*(b.lastM||1)*3.6/K}));
+  if(gd!==null) rid.push({d:gd,x:0,c:'#ffffff',name:'Ghost',ghost:true});
+  for(const r of rid){
+    const z=r.d-me;
+    if(r.b) r.b.ang=(r.b.ang||hash(r.b.lane*7)*6)+run*r.cad/60*2*Math.PI*dt;
+    if(z<1.2){if(z<-1)left.push([-z,`${r.name} ${Math.round(-z)} m back`]);continue}
+    if(z>view){right.push([z,`${r.name} +${Math.round(z)} m`]);continue}
+    spr.push({z,k:'rider',r,side:r.x});
+  }
+  const named=new Set(spr.filter(p=>p.k==='rider'&&p.z<60).sort((p,q)=>p.z-q.z).slice(0,2).map(p=>p.r));
+  spr.sort((p,q)=>q.z-p.z);
+  for(const p of spr){
+    const q=p.e||at(p.z), s=FL/Math.max(0.3,p.z), X=CW/2+(q.x+p.side-px)*s, Y=HOR-(q.y-camY)*s;
+    if(X<-120*Math.max(1,s/20)||X>CW+120*Math.max(1,s/20)) continue;
+    const box=(x,y,w,h)=>c.fillRect(X+x*s,Y-(y+h)*s,w*s,h*s);
+    c.save();c.beginPath();c.rect(-40,-40,CW+80,q.clip+40);c.clip();
+    c.globalAlpha=1-Math.pow(p.z/(DRAW*SEG),1.4)*0.6;
+    if(p.k==='pole'){c.fillStyle='#3a2230';box(-0.1,0,0.2,7);box(-0.9,6.4,1.8,0.16)}
+    else if(p.k==='cactus'){c.fillStyle='#2f5a3a';box(-0.2,0,0.4,2.4);box(-0.75,1.2,0.6,0.24);box(-0.75,1.2,0.24,0.8);box(0.2,0.9,0.5,0.24);box(0.46,0.9,0.24,0.75)}
+    else if(p.k==='km'){
+      c.fillStyle='#555';box(-0.9,0,0.12,2.2);box(0.8,0,0.12,2.2);
+      c.fillStyle='#1f6b45';box(-1.1,1.6,2.3,1.2);
+      if(s>8){c.fillStyle='#fff';c.font=`800 ${0.7*s}px "Barlow Condensed","Arial Narrow",sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillText(p.t,X+0.05*s,Y-2.2*s)}
+    }else if(p.k==='finish'){
+      const w=ROADW+0.5; c.fillStyle='#ddd';box(-w-0.15,0,0.3,5.2);box(w-0.15,0,0.3,5.2);
+      for(let j=0;j<Math.ceil(2*w/0.5);j++)for(let r2=0;r2<2;r2++){c.fillStyle=(j+r2)&1?'#111':'#fff';box(-w+j*0.5,4.2+r2*0.5,0.5,0.5)}
+      c.fillStyle='#fff';c.fillRect(X-ROADW*s,Y-Math.max(1,0.3*s),2*ROADW*s,Math.max(1,0.3*s));
+    }else if(p.k==='rider'){
+      drawRider(c,X,Y,s,p.r,p.r.ghost?V.gAng:p.r.b.ang,named.has(p.r));
+    }
+    c.restore();
+  }
+  c.restore();
+  cockpit(c,V.ang,vms>0.3);
+  if(R.me.off||R.me.draft||R.me.block){
+    const t=R.me.off?'OFF ROAD \u221225%':R.me.block?'BLOCKED':'DRAFTING +4%';
+    c.font='800 15px "Barlow Condensed","Arial Narrow",sans-serif';c.textAlign='center';c.textBaseline='middle';
+    const w=c.measureText(t).width+16;c.fillStyle=R.me.off?'#ff3d6e':R.me.block?'#ffb21e':'#3ddc84';rrect(c,CW/2-w/2,CH-124,w,20,6);c.fill();
+    c.fillStyle=R.me.off?'#fff':'#111';c.fillText(t,CW/2,CH-114);
+  }
+  left.sort((a,b)=>a[0]-b[0]);right.sort((a,b)=>a[0]-b[0]);
+  $('edgeL').innerHTML=left.slice(0,2).map(x=>'\u25BC '+x[1]).join('<br>');
+  $('edgeR').innerHTML=right.slice(0,2).map(x=>x[1]+' \u25B2').join('<br>');
+}
+
 function botMult0(b){return b.lastM||1}
 function startRace(){
   if(!demo&&!dev){setSensor('Connect your sensor, or tap Demo mode to try it.','bad');return}
@@ -385,11 +648,11 @@ function startRace(){
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{})}catch(e){}
   const base=baseline()*S.diff/3.6; // m/s
   const D=S.dist*1000;
-  R={D,t:0,paused:false,me:{d:0,trace:[0],rpmSum:0,rpmN:0},
-     bots:BOTS.map(b=>({...b,d:0,v:base*b.skill,n:0,fin:null,atkAt:180+Math.random()*240})),
+  R={D,t:0,paused:false,me:{d:0,trace:[0],rpmSum:0,rpmN:0,x:0,st:0,v:0,roll:0},
+     bots:BOTS.map((b,i)=>({...b,d:0,v:base*b.skill,n:0,fin:null,atkAt:180+Math.random()*240,lane:LANES[i],x:LANES[i]})),
      ghost:S.best[S.dist]||null,last:performance.now(),lastPlace:6,lastSample:0,msgUntil:0,atkShown:0};
   $('demoBox').classList.toggle('hide',!demo);
-  initScene(); show('race'); R.last=performance.now(); raf=requestAnimationFrame(tick);
+  initScene(); initV3(); if(S.steer==='tilt')askTilt(); tiltZero=tiltG; applyView(); show('race'); R.last=performance.now(); raf=requestAnimationFrame(tick);
   flash('GO! '+S.dist+' km of open highway.','on',3);
 }
 function show(id){['lobby','race','result'].forEach(s=>$(s).classList.toggle('hide',s!==id));window.scrollTo(0,0)}
@@ -399,7 +662,7 @@ function tick(now){
   const dt=Math.min(0.5,(now-R.last)/1000); R.last=now;
   if(!R.paused){
     R.t+=dt;
-    const v=rpm*K/3.6; R.me.d=Math.min(R.D,R.me.d+v*dt);
+    let v=rpm*K/3.6; if(is3d()) v=ride3d(v,dt); R.me.v=v; R.me.d=Math.min(R.D,R.me.d+v*dt);
     if(rpm>0){R.me.rpmSum+=rpm*dt;R.me.rpmN+=dt}
     if(R.t-R.lastSample>=2){R.lastSample+=2;R.me.trace.push(Math.round(R.me.d))}
     for(const b of R.bots){
@@ -430,7 +693,7 @@ function draw(kmh){
   $('clock').innerHTML=fmt(R.t)+'<small>race time</small>';
   $('remain').innerHTML=((R.D-R.me.d)/1000).toFixed(2)+' km<small>to finish</small>';
   $('rpm').textContent=Math.round(rpm); $('rpm').className=rpm<60?'low':rpm>=75?'ok':'';
-  $('spd').textContent=(rpm*K).toFixed(1);
+  $('spd').textContent=(R.me.v!=null?R.me.v*3.6:rpm*K).toFixed(1);
   const vms=Math.max(rpm*K/3.6,3);
   const sec=m=>(m/vms<1?'<1':Math.round(m/vms))+'s';
   const ah=o[pi-1], bh=o[pi+1];
@@ -467,13 +730,14 @@ function finish(){
   if(demo){res.forEach((r,i)=>S.points[r.id]-=PTS[i]);save();$('resStand').innerHTML=standingsRows()}
   show('result'); beep(place===1?990:520,0.5);
 }
-$('pauseBtn').onclick=()=>{R.paused=!R.paused;$('pauseBtn').textContent=R.paused?'Resume':'Pause';if(R.paused)flash('Paused','on',1e9);else{$('banner').className='';R.msgUntil=0}};
+$('pauseBtn').onclick=()=>{R.paused=!R.paused;tiltZero=tiltG;$('pauseBtn').textContent=R.paused?'Resume':'Pause';if(R.paused)flash('Paused','on',1e9);else{$('banner').className='';R.msgUntil=0}};
 $('quitBtn').onclick=()=>{if($('quitBtn').dataset.sure){cancelAnimationFrame(raf);delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon';show('lobby');drawLobby();return}
   $('quitBtn').dataset.sure=1;$('quitBtn').textContent='Tap again';setTimeout(()=>{delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon'},3000)};
 $('startBtn').onclick=startRace;
+$('viewBtn').onclick=()=>{if(is3d())S.view='side';else{initV3();if(V3.broken){flash('3D view is not available on this device.','red',3);return}S.view='3d'}save();applyView()};
 $('backBtn').onclick=()=>{show('lobby');drawLobby()};
 drawLobby();
-window.__test={get R(){return R},setRpm:v=>rpm=v};
+window.__test={get R(){return R},setRpm:v=>rpm=v,setSteer:v=>steerTouch=v,setTilt:v=>tiltG=v,get V3(){return V3}};
 }
 </script>
 </body></html>

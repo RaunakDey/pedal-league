@@ -30,6 +30,13 @@ No sensor? Tap **Demo mode** to try the game with a slider. Demo races are not s
 ## How it plays
 
 - **Your cadence is your speed.** 80 RPM is about 30 km/h of virtual speed.
+- **3D ride view** (default): you see the road from the saddle, over your handlebars. Pick **Side view** in the lobby (or tap the view button mid-race) for the classic view.
+- **Steering** (3D view only), chosen in the lobby:
+  - **Touch:** hold the big ◀ ▶ buttons, or the left or right half of the road.
+  - **Tilt:** lean the phone like a steering wheel. "Straight" is how the phone is held when you tap Start (and when you resume from pause).
+  - **Auto:** the game steers for you. Just pedal.
+
+  Curves push you wide. Off the asphalt you're 25% slower. Riding 2–12 m behind a rival gives a 4% draft, and if you run right up behind one you're stuck at their speed until you steer around.
 - **Races:** 10, 20 or 28 km, at Easy, Normal or Hard.
 - **Rivals** each race their own way:
 
@@ -58,6 +65,8 @@ The page loads its fonts from Google Fonts. That's its only outside request.
 
 | Problem | Fix |
 |---|---|
+| 3D view looks wrong or is slow | Tap **Side view** during the race, or pick it in the lobby. The previous version is also kept at `index-v4.html`. |
+| Tilt steering does nothing | Your browser may not share motion data. Use **Touch**. |
 | "This browser has no Bluetooth access" | On iPhone, open the page in Bluefy. |
 | Sensor isn't in the list | Spin the crank to wake it. Close other cycling apps. |
 | RPM stays at 0 | Check that the sensor is on the crank arm and not near the flywheel. Reinsert the battery and reconnect. |
