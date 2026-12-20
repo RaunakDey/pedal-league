@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Pedal League</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#17191b;--panel:#22262a;--line:#33383d;--ink:#f3f1ec;--dim:#9aa1a8;--hot:#ff5a2e;--go:#3ddc84;--warn:#ffcf33}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif;overflow-x:clip}
+body{padding:max(12px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom))}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:.2px}
+button{font:700 17px Barlow,sans-serif;min-height:48px;border-radius:12px;border:0;padding:0 18px;color:#111;background:var(--ink);cursor:pointer}
+button.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+button.hot{background:var(--hot);color:#fff}
+button:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#lobby h1{font-size:46px;line-height:1;margin:6px 0 2px}
+#lobby .sub{color:var(--dim);margin:0 0 16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:22px;margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seg button{background:var(--bg);color:var(--ink);border:1px solid var(--line);line-height:1.15;padding:6px}
+.seg button small{display:block;font-weight:500;color:var(--dim);font-size:13px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#111}
+.seg button[aria-pressed=true] small{color:#444}
+#sensorState{margin:8px 0 0;color:var(--dim);font-size:14px}
+#sensorState.ok{color:var(--go)}#sensorState.bad{color:var(--hot)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:6px 4px;border-top:1px solid var(--line)}
+td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:18px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px}
+#startBtn{width:100%;font-size:22px;min-height:60px;margin-top:4px}
+.note{color:var(--dim);font-size:13px;margin:6px 0 0}
+</style>
+<section id="lobby">
+  <h1>Pedal League</h1>
+  <p class="sub" id="seasonLine">Season 1</p>
+
+  <div class="card">
+    <h2>Sensor</h2>
+    <div class="row">
+      <button id="connectBtn" class="hot">Connect cadence sensor</button>
+      <button id="demoBtn" class="alt">Demo mode</button>
+    </div>
+    <p id="sensorState">Not connected</p>
+  </div>
+
+  <div class="card">
+    <h2>Race</h2>
+    <div class="seg" id="distSeg">
+      <button data-d="10">10 km<small>~20 min</small></button>
+      <button data-d="20">20 km<small>~40 min</small></button>
+      <button data-d="28">28 km<small>~55 min</small></button>
+    </div>
+    <div class="seg" id="diffSeg" style="margin-top:8px">
+      <button data-v="0.94">Easy</button>
+      <button data-v="1">Normal</button>
+      <button data-v="1.05">Hard</button>
+    </div>
+    <p class="note" id="ghostLine"></p>
+  </div>
+
+  <button id="startBtn">Start race</button>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Season standings</h2>
+    <table><tbody id="standings"></tbody></table>
+    <p class="note">Points: 10 · 8 · 6 · 5 · 4 · 3. Rivals adapt to your last 3 races.</p>
+  </div>
+  <div class="card">
+    <h2>Recent races</h2>
+    <table><tbody id="recent"></tbody></table>
+  </div>
+</section>
+
+<style>
+#race{display:flex;flex-direction:column;gap:10px}
+.hud{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:10px}
+#pos{font:800 64px/0.9 "Barlow Condensed","Arial Narrow",sans-serif;}
+#pos small{font-size:28px;color:var(--dim)}
+#remain{font:800 30px/1 "Barlow Condensed","Arial Narrow",sans-serif;text-align:right}
+#remain small,#clock small{display:block;font:500 13px Barlow,sans-serif;color:var(--dim)}
+#clock{font:800 30px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+#roadWrap{position:relative}
+#scene{display:block;width:100%;height:auto;border-radius:14px;background:#9cc9e6}
+.edge{position:absolute;top:8px;font:700 12px Barlow,sans-serif;color:#fff;background:#0007;border-radius:8px;padding:3px 7px;line-height:1.35;max-width:46%}
+.edge:empty{display:none}
+#edgeL{left:8px}#edgeR{right:8px;text-align:right}
+#mapWrap{position:relative}
+#map{display:block;width:100%;height:auto;border-radius:14px;background:#5f8f45}
+#lap{position:absolute;right:10px;top:8px;font:800 20px/1 "Barlow Condensed","Arial Narrow",sans-serif;color:#fff;text-shadow:0 1px 3px #0008}
+.gaps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gap{background:var(--panel);border-radius:12px;padding:8px 10px}
+.gap b{display:block;font:800 28px/1.05 "Barlow Condensed","Arial Narrow",sans-serif}
+.gap em{display:block;font-style:normal;color:var(--dim);font-size:14px}
+.gap small{color:var(--dim);font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.big div{background:var(--panel);border-radius:12px;padding:6px 12px}
+.big b{display:block;font:800 54px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+.big small{color:var(--dim);font-size:13px}
+#rpm.low{color:var(--hot)}#rpm.ok{color:var(--go)}
+#roadWrap{position:relative}
+#banner{position:absolute;left:8px;right:8px;top:40px;z-index:3;display:flex;align-items:center;justify-content:center;text-align:center;font:800 24px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;border-radius:12px;padding:6px 10px;background:transparent}
+#banner:empty{display:none}
+#banner.on{background:var(--warn);color:#111}
+#banner.red{background:var(--hot);color:#fff}
+#demoBox{background:var(--panel);border-radius:12px;padding:8px 12px}
+#demoBox input{width:100%;height:36px}
+.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+</style>
+<section id="race" class="hide">
+  <div class="hud">
+    <div id="pos">P–<small>/6</small></div>
+    <div id="clock">0:00<small>race time</small></div>
+    <div id="remain">–<small>to finish</small></div>
+  </div>
+  <div id="roadWrap"><svg id="scene" viewBox="0 0 400 220" aria-label="Road view with riders"></svg><div id="edgeL" class="edge"></div><div id="edgeR" class="edge"></div><div id="banner"></div></div>
+  <div id="mapWrap"><svg id="map" viewBox="0 0 300 120" aria-label="Course map"></svg><div id="lap"></div></div>
+  <div class="gaps">
+    <div class="gap"><small id="aheadName">Ahead</small><b id="aheadGap">–</b><em id="aheadSec">&nbsp;</em></div>
+    <div class="gap"><small id="behindName">Behind</small><b id="behindGap">–</b><em id="behindSec">&nbsp;</em></div>
+    <div class="gap"><small>Your ghost</small><b id="ghostGap">–</b><em id="ghostSec">&nbsp;</em></div>
+  </div>
+  <div class="big">
+    <div><b id="rpm">0</b><small>RPM</small></div>
+    <div><b id="spd">0.0</b><small>km/h (virtual)</small></div>
+  </div>
+  <div id="demoBox" class="hide"><small style="color:var(--dim)">Demo cadence: <span id="demoVal">80</span> rpm</small><input id="demoRange" type="range" min="0" max="120" value="80"></div>
+  <div class="controls">
+    <button id="pauseBtn" class="alt">Pause</button>
+    <button id="soundBtn" class="alt">Sound</button>
+    <button id="quitBtn" class="alt">Abandon</button>
+  </div>
+</section>
+
+<style>
+#result h1{font-size:52px;line-height:1;margin:8px 0 4px}
+#result .sub{color:var(--dim);margin:0 0 14px}
+#result td.me{color:var(--warn);font-weight:700}
+</style>
+<section id="result" class="hide">
+  <h1 id="resTitle">P1</h1>
+  <p class="sub" id="resSub"></p>
+  <div class="card"><h2>Finish order</h2><table><tbody id="resTable"></tbody></table></div>
+  <div class="card"><h2>Season standings</h2><table><tbody id="resStand"></tbody></table></div>
+  <button id="backBtn" style="width:100%">Back to lobby</button>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const K=0.37;               // virtual km/h per rpm
+const SEASON_END='2027-01-11';
+const PTS=[10,8,6,5,4,3];
+const BOTS=[
+  {id:'blaze', name:'Blaze', c:'#ff8a3d', skill:1.00, kind:'starter'},
+  {id:'diesel',name:'Diesel',c:'#5aa9ff', skill:1.01, kind:'steady'},
+  {id:'viper', name:'Viper', c:'#3ddc84', skill:1.00, kind:'closer'},
+  {id:'surge', name:'Surge', c:'#ff4fa3', skill:0.99, kind:'attacker'},
+  {id:'rook',  name:'Rook',  c:'#c7b6ff', skill:0.96, kind:'wild'}
+];
+const YOU={id:'you',name:'You',c:'#ffcf33'};
+
+// ---------- storage ----------
+const KEY='pedal-league-v1';
+function load(){try{return JSON.parse(localStorage.getItem(KEY))||null}catch(e){return null}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let S=load()||{};
+S.points=S.points||Object.fromEntries([YOU,...BOTS].map(r=>[r.id,0]));
+S.races=S.races||[]; S.best=S.best||{}; S.dist=S.dist||20; S.diff=S.diff||1;
+
+function baseline(){ // km/h, from last 3 finished races
+  const r=S.races.slice(-3);
+  if(!r.length) return 28;
+  return r.reduce((a,x)=>a+x.avgKmh,0)/r.length;
+}
+
+// ---------- lobby ----------
+function fmt(sec){sec=Math.max(0,Math.round(sec));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0')}
+function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function daysLeft(){const [y,m,d]=SEASON_END.split('-').map(Number);const end=new Date(y,m-1,d);const n=new Date();n.setHours(0,0,0,0);return Math.round((end-n)/864e5)}
+function standingsRows(){
+  const all=[YOU,...BOTS].map(r=>({...r,p:S.points[r.id]||0})).sort((a,b)=>b.p-a.p);
+  return all.map((r,i)=>`<tr><td>${i+1}</td><td><span class="dot" style="background:${r.c}"></span>${r.name}</td><td class="n">${r.p}</td></tr>`).join('');
+}
+function drawLobby(){
+  const dl=daysLeft();
+  $('seasonLine').textContent=dl>=0?`Season finale Jan 11 · ${dl} day${dl===1?'':'s'} left · rival pace ${baseline().toFixed(1)} km/h`:`Season over. Final standings below.`;
+  document.querySelectorAll('#distSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d===S.dist));
+  document.querySelectorAll('#diffSeg button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.diff));
+  const g=S.best[S.dist];
+  $('ghostLine').textContent=g?`Ghost: your best ${S.dist} km is ${fmt(g.time)}. It rides with you.`:`No ghost yet for ${S.dist} km. Finish one and it'll chase you next time.`;
+  $('standings').innerHTML=standingsRows();
+  $('recent').innerHTML=S.races.slice(-6).reverse().map(r=>`<tr><td>${r.date}</td><td>${r.dist} km</td><td>P${r.place}</td><td class="n">${fmt(r.time)}</td><td class="n">${Math.round(r.avgRpm)} rpm</td></tr>`).join('')||'<tr><td style="color:var(--dim)">No races yet</td></tr>';
+}
+$('distSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.dist=+b.dataset.d;save();drawLobby()});
+$('diffSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.diff=+b.dataset.v;save();drawLobby()});
+
+// ---------- sensor ----------
+let rpm=0, demo=false, lastRev=null, lastChange=0, dev=null;
+function setSensor(t,cls){const el=$('sensorState');el.textContent=t;el.className=cls||''}
+function onData(e){
+  const v=e.target.value, f=v.getUint8(0); let o=1;
+  if(f&1) o+=6;
+  if(!(f&2)){setSensor('Sensor is in SPEED mode. Switch it to cadence mode (see its manual), then reconnect.','bad');return}
+  const revs=v.getUint16(o,true), t=v.getUint16(o+2,true), now=performance.now();
+  if(lastRev){
+    const dr=(revs-lastRev.revs+65536)%65536, dt=((t-lastRev.t+65536)%65536)/1024;
+    if(dr>0&&dt>0){const inst=dr/dt*60; if(inst<220){rpm=rpm?rpm*0.4+inst*0.6:inst} lastChange=now}
+  } else lastChange=now;
+  lastRev={revs,t};
+}
+setInterval(()=>{if(!demo&&performance.now()-lastChange>2500) rpm=0},500);
+async function connect(){
+  if(!navigator.bluetooth){setSensor('This browser has no Bluetooth access. On iPhone, open this page in the Bluefy browser.','bad');return}
+  try{
+    setSensor('Choose your sensor…');
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:['cycling_speed_and_cadence']}]});
+    dev.addEventListener('gattserverdisconnected',()=>{setSensor('Sensor dropped. Reconnecting…','bad');setTimeout(link,1000)});
+    await link();
+  }catch(err){setSensor('Not connected: '+(err.message||err),'bad')}
+}
+async function link(){
+  try{
+    const srv=await (await dev.gatt.connect()).getPrimaryService('cycling_speed_and_cadence');
+    const ch=await srv.getCharacteristic('csc_measurement');
+    await ch.startNotifications();
+    ch.addEventListener('characteristicvaluechanged',onData);
+    demo=false; lastRev=null;
+    setSensor('Connected: '+(dev.name||'cadence sensor')+'. Pedal to check RPM.','ok');
+  }catch(err){setSensor('Could not connect: '+(err.message||err),'bad')}
+}
+$('connectBtn').onclick=connect;
+$('demoBtn').onclick=()=>{demo=true;rpm=+$('demoRange').value;setSensor('Demo mode: a slider sets your cadence.','ok')};
+$('demoRange').oninput=e=>{rpm=+e.target.value;$('demoVal').textContent=e.target.value};
+
+// ---------- audio ----------
+let ac=null, sound=true;
+function beep(f,d){if(!sound||!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=0.15;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+d);o.stop(ac.currentTime+d)}catch(e){}}
+$('soundBtn').onclick=()=>{sound=!sound;$('soundBtn').textContent=sound?'Sound':'Muted'};
+
+// ---------- race ----------
+let R=null, raf=0, wake=null;
+function noiseStep(b){b.n+=(Math.random()-0.5)*(b.kind==='wild'?0.03:0.012);const lim=b.kind==='wild'?0.07:0.035;b.n=Math.max(-lim,Math.min(lim,b.n))}
+function botMult(b,p,t){
+  let m=1;
+  if(b.kind==='starter') m=1.09-0.15*p;
+  else if(b.kind==='closer') m=p<0.7?0.97:0.97+(p-0.7)/0.3*0.13;
+  else if(b.kind==='wild') m=0.99;
+  else if(b.kind==='attacker'){
+    if(t>=b.atkAt&&t<b.atkAt+40) m=1.14;
+    else if(t>=b.atkAt+40&&t<b.atkAt+100) m=0.93;
+    else if(t>=b.atkAt+100){b.atkAt=t+150+Math.random()*180}
+  }
+  return m*(1+b.n);
+}
+
+// ---------- scene & map ----------
+const NS='http://www.w3.org/2000/svg';
+function el(tag,at,par){const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(par)par.appendChild(e);return e}
+const TRACK='M30 88 C24 40 70 14 120 30 S190 10 232 30 S292 78 252 100 S180 84 140 104 S36 120 30 88 Z';
+let SC=null;
+function figure(par,c,you){
+  const g=el('g',{},par);
+  const wheel=cx=>{const w=el('g',{transform:`translate(${cx},-9)`},g);el('circle',{r:9,fill:'none',stroke:'#151515','stroke-width':2.4},w);const sp=el('g',{},w);for(let i=0;i<3;i++)el('line',{x1:-8,y1:0,x2:8,y2:0,stroke:'#777','stroke-width':0.8,transform:`rotate(${i*60})`},sp);return sp};
+  const sp=[wheel(-14),wheel(14)];
+  const far=el('polyline',{fill:'none',stroke:'#444','stroke-width':3.2,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  el('path',{d:'M-14 -9 L0 -9 L-4 -24 Z M0 -9 L11 -25 L14 -9 M-4 -24 L11 -25',fill:'none',stroke:you?'#ffffff':'#d8d8d8','stroke-width':2,'stroke-linejoin':'round'},g);
+  el('line',{x1:-8,y1:-25.5,x2:-1,y2:-25.5,stroke:'#151515','stroke-width':2.6,'stroke-linecap':'round'},g);
+  const crank=el('line',{stroke:'#151515','stroke-width':1.8},g);
+  el('path',{d:'M-4 -27 L8 -37',stroke:c,'stroke-width':7.5,'stroke-linecap':'round'},g);
+  el('path',{d:'M8 -37 L13 -26',stroke:c,'stroke-width':3,'stroke-linecap':'round',fill:'none'},g);
+  el('circle',{cx:12,cy:-42,r:4.3,fill:'#e2a97e'},g);
+  el('path',{d:'M7.4 -42.6 A4.8 4.8 0 0 1 16.9 -43.2 Z',fill:c,stroke:'#0005','stroke-width':0.6},g);
+  const near=el('polyline',{fill:'none',stroke:'#1b1b1b','stroke-width':3.6,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+  const lab=el('text',{x:0,y:-52,'text-anchor':'middle','font-size':10,'font-weight':700,fill:you?'#ffcf33':'#ffffff',stroke:'#0008','stroke-width':2.5,'paint-order':'stroke','font-family':'Barlow,sans-serif'},g);
+  return {g,sp,far,near,crank,lab,ang:Math.random()*6.3,wang:0};
+}
+function leg(px,py){const hx=-4,hy=-27,dx=px-hx,dy=py-hy,d=Math.min(Math.hypot(dx,dy),21.6),L=11,a=Math.atan2(dy,dx),b=Math.acos(d/(2*L));
+  return `${hx},${hy} ${(hx+L*Math.cos(a-b)).toFixed(1)},${(hy+L*Math.sin(a-b)).toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`}
+function pose(f,cad,ms,dt){
+  f.ang+=cad/60*2*Math.PI*dt; f.wang=(f.wang+ms*dt*60)%360;
+  const c=Math.cos(f.ang)*5.5,s=Math.sin(f.ang)*5.5;
+  f.crank.setAttribute('x1',(-c).toFixed(1));f.crank.setAttribute('y1',(-9-s).toFixed(1));f.crank.setAttribute('x2',c.toFixed(1));f.crank.setAttribute('y2',(-9+s).toFixed(1));
+  f.near.setAttribute('points',leg(c,-9+s)); f.far.setAttribute('points',leg(-c,-9-s));
+  f.sp.forEach(x=>x.setAttribute('transform',`rotate(${f.wang.toFixed(0)})`));
+}
+function initScene(){
+  const sv=$('scene'); sv.innerHTML='';
+  el('path',{d:'M0 92 L0 70 Q60 40 120 62 T240 56 T400 64 L400 92 Z',fill:'#7fa96a'},sv);
+  el('path',{d:'M0 96 L0 80 Q90 62 170 78 T320 74 T400 80 L400 96 Z',fill:'#6a9a55'},sv);
+  el('rect',{x:0,y:94,width:400,height:126,fill:'#5f8f45'},sv);
+  const trees=el('g',{},sv);
+  for(let x=0;x<=480;x+=80){el('rect',{x:x+18,y:78,width:4,height:16,fill:'#6b4a2e'},trees);el('circle',{cx:x+20,cy:72,r:12,fill:'#3f7a3a'},trees);el('circle',{cx:x+58,cy:84,r:7,fill:'#4f8a43'},trees)}
+  el('rect',{x:0,y:106,width:400,height:114,fill:'#44494f'},sv);
+  el('rect',{x:0,y:106,width:400,height:3,fill:'#e9e6df'},sv);
+  const dash=el('g',{},sv);
+  for(let x=0;x<=460;x+=46)el('rect',{x,y:163,width:24,height:3,fill:'#f3f1ec',opacity:.7},dash);
+  const ppl=el('g',{},sv);
+  const lanes=[...R.bots.slice(0,3).map(b=>({id:b.id,c:b.c,name:b.name})),{id:'you',c:YOU.c,name:'You'},...R.bots.slice(3).map(b=>({id:b.id,c:b.c,name:b.name}))];
+  if(R.ghost) lanes.splice(1,0,{id:'ghost',c:'#ffffff',name:'Ghost'});
+  const figs={};
+  lanes.forEach((l,i)=>{const y=124+i*(90/(lanes.length-1)); const f=figure(ppl,l.c,l.id==='you'); f.y=y; f.sc=0.72+(y-124)/90*0.42; f.lab.textContent=l.name; if(l.id==='ghost')f.g.setAttribute('opacity','.45'); figs[l.id]=f});
+  // map
+  const mp=$('map'); mp.innerHTML='';
+  el('path',{d:'M0 60 C60 50 90 75 150 64 S250 40 300 58 L300 70 C250 54 200 78 150 76 S60 62 0 72 Z',fill:'#4a8ec2',opacity:.85},mp);
+  el('path',{d:TRACK,fill:'none',stroke:'#2e3237','stroke-width':11,'stroke-linejoin':'round'},mp);
+  const tr=el('path',{d:TRACK,fill:'none',stroke:'#5a6068','stroke-width':7,'stroke-linejoin':'round'},mp);
+  el('path',{d:TRACK,fill:'none',stroke:'#f3f1ec','stroke-width':0.8,'stroke-dasharray':'4 5',opacity:.7},mp);
+  const st=tr.getPointAtLength(0); el('rect',{x:st.x-7,y:st.y-1.5,width:14,height:3,fill:'#fff'},mp);
+  el('text',{x:st.x+9,y:st.y+4,'font-size':9,'font-weight':700,fill:'#fff','font-family':'Barlow,sans-serif'},mp).textContent='Start';
+  const dots={}; const order=[...(R.ghost?[{id:'ghost',c:'#ffffff'}]:[]),...R.bots.map(b=>({id:b.id,c:b.c})),{id:'you',c:YOU.c}];
+  order.forEach(o=>{dots[o.id]=el('circle',{r:o.id==='you'?6:4.5,fill:o.id==='ghost'?'none':o.c,stroke:o.id==='ghost'?'#fff':o.id==='you'?'#fff':'#0006','stroke-width':o.id==='you'?2:1,'stroke-dasharray':o.id==='ghost'?'2 2':''},mp)});
+  const laps=Math.max(2,Math.round(R.D/6000));
+  SC={figs,trees,dash,tr,len:tr.getTotalLength(),dots,laps,lapLen:R.D/laps,last:performance.now()};
+}
+function drawScene(gd,aId,bId){
+  const now=performance.now(), dt=Math.min(0.2,(now-SC.last)/1000); SC.last=now;
+  const run=R.paused?0:1, me=R.me.d, W=60, left=[], right=[];
+  SC.trees.setAttribute('transform',`translate(${-((me*1.2)%80).toFixed(1)},0)`);
+  SC.dash.setAttribute('transform',`translate(${-((me*6)%46).toFixed(1)},0)`);
+  const riders=[{id:'you',d:me,cad:rpm,name:'You'},...R.bots.map(b=>({id:b.id,d:b.d,cad:b.fin!==null?0:(b.v*botMult0(b))*3.6/K,name:b.name}))];
+  if(gd!==null&&SC.figs.ghost) riders.push({id:'ghost',d:gd,cad:rpm||75,name:'Ghost'});
+  for(const r of riders){
+    const f=SC.figs[r.id]; if(!f) continue;
+    const rel=r.d-me;
+    if(Math.abs(rel)>W*1.15&&r.id!=='you'){f.g.setAttribute('display','none');(rel>0?right:left).push(`${r.name} ${Math.round(Math.abs(rel))} m`);continue}
+    f.g.removeAttribute('display');
+    const x=200+rel/W*175;
+    f.g.setAttribute('transform',`translate(${x.toFixed(1)},${f.y.toFixed(1)}) scale(${f.sc.toFixed(2)})`);
+    f.lab.setAttribute('display',(r.id==='you'||r.id===aId||r.id===bId||r.id==='ghost')?'inline':'none');
+    pose(f,run*r.cad,run*r.cad*K/3.6,dt);
+  }
+  $('edgeL').innerHTML=left.length?'◀ '+left.join('<br>◀ '):'';
+  $('edgeR').innerHTML=right.length?right.join(' ▶<br>')+' ▶':'';
+  for(const r of riders){const c=SC.dots[r.id];if(!c)continue;const pt=SC.tr.getPointAtLength((r.d%SC.lapLen)/SC.lapLen*SC.len);c.setAttribute('cx',pt.x.toFixed(1));c.setAttribute('cy',pt.y.toFixed(1))}
+  $('lap').textContent=`Lap ${Math.min(SC.laps,Math.floor(me/SC.lapLen)+1)}/${SC.laps}`;
+}
+function botMult0(b){return b.lastM||1}
+function startRace(){
+  if(!demo&&!dev){setSensor('Connect your sensor, or tap Demo mode to try it.','bad');return}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{})}catch(e){}
+  const base=baseline()*S.diff/3.6; // m/s
+  const D=S.dist*1000;
+  R={D,t:0,paused:false,me:{d:0,trace:[0],rpmSum:0,rpmN:0},
+     bots:BOTS.map(b=>({...b,d:0,v:base*b.skill,n:0,fin:null,atkAt:180+Math.random()*240})),
+     ghost:S.best[S.dist]||null,last:performance.now(),lastPlace:6,lastSample:0,msgUntil:0,atkShown:0};
+  $('demoBox').classList.toggle('hide',!demo);
+  initScene(); show('race'); R.last=performance.now(); raf=requestAnimationFrame(tick);
+  flash('GO! '+S.dist+' km. Catch them.','on',3);
+}
+function show(id){['lobby','race','result'].forEach(s=>$(s).classList.toggle('hide',s!==id));window.scrollTo(0,0)}
+function flash(t,cls,sec){const b=$('banner');b.textContent=t;b.className=cls;R.msgUntil=R.t+sec}
+function ghostAt(t){const g=R.ghost;if(!g)return null;const i=t/2,a=Math.floor(i);if(a>=g.trace.length-1)return R.D;const f=i-a;return g.trace[a]*(1-f)+g.trace[a+1]*f}
+function tick(now){
+  const dt=Math.min(0.5,(now-R.last)/1000); R.last=now;
+  if(!R.paused){
+    R.t+=dt;
+    const v=rpm*K/3.6; R.me.d=Math.min(R.D,R.me.d+v*dt);
+    if(rpm>0){R.me.rpmSum+=rpm*dt;R.me.rpmN+=dt}
+    if(R.t-R.lastSample>=2){R.lastSample+=2;R.me.trace.push(Math.round(R.me.d))}
+    for(const b of R.bots){
+      if(b.fin!==null) continue;
+      if(Math.random()<dt) noiseStep(b);
+      let m=botMult(b,b.d/R.D,R.t);
+      const gap=b.d-R.me.d; if(gap>400)m*=0.97; if(gap<-400)m*=1.03; // keep it a race
+      b.lastM=m; b.d+=b.v*m*dt;
+      if(b.d>=R.D){b.d=R.D;b.fin=R.t}
+      if(b.kind==='attacker'&&R.t>=b.atkAt&&R.atkShown!==b.atkAt&&Math.abs(gap)<300){R.atkShown=b.atkAt;flash('SURGE ATTACKS! Hold the wheel.','red',6);beep(330,0.4)}
+    }
+    if(R.me.d>=R.D){finish();return}
+  }
+  draw();
+  raf=requestAnimationFrame(tick);
+}
+function order(){
+  return [{...YOU,d:R.me.d,fin:null,me:true},...R.bots].sort((a,b)=>{
+    if(a.fin!==null||b.fin!==null){if(a.fin===null)return 1;if(b.fin===null)return -1;return a.fin-b.fin}
+    return b.d-a.d});
+}
+function draw(kmh){
+  const o=order(), pi=o.findIndex(r=>r.me), place=pi+1;
+  $('pos').innerHTML=`P${place}<small>/6</small>`;
+  if(place<R.lastPlace&&R.t>5){const passed=o[pi+1];flash('You passed '+(passed?passed.name:'a rival')+'! P'+place,'on',3);beep(880,0.15)}
+  else if(place>R.lastPlace&&R.t>5){const by=o[pi-1];flash((by?by.name:'A rival')+' got past you. P'+place,'red',3);beep(220,0.25)}
+  R.lastPlace=place;
+  $('clock').innerHTML=fmt(R.t)+'<small>race time</small>';
+  $('remain').innerHTML=((R.D-R.me.d)/1000).toFixed(2)+' km<small>to finish</small>';
+  $('rpm').textContent=Math.round(rpm); $('rpm').className=rpm<60?'low':rpm>=75?'ok':'';
+  $('spd').textContent=(rpm*K).toFixed(1);
+  const vms=Math.max(rpm*K/3.6,3);
+  const sec=m=>(m/vms<1?'<1':Math.round(m/vms))+'s';
+  const ah=o[pi-1], bh=o[pi+1];
+  $('aheadName').textContent=ah?'Ahead: '+ah.name:'Ahead';
+  $('aheadGap').textContent=ah?(ah.fin!==null?'done':'+'+Math.round(ah.d-R.me.d)+' m'):'Leader';
+  $('aheadSec').textContent=ah&&ah.fin===null?sec(ah.d-R.me.d)+' to close':'\u00a0';
+  $('behindName').textContent=bh?'Behind: '+bh.name:'Behind';
+  $('behindGap').textContent=bh?(R.me.d-bh.d<1?'wheel':'−'+Math.round(R.me.d-bh.d)+' m'):'–';
+  $('behindSec').textContent=bh?sec(R.me.d-bh.d)+' cushion':'\u00a0';
+  const gd=ghostAt(R.t);
+  $('ghostGap').textContent=gd===null?'–':(R.me.d>=gd?'+':'−')+Math.round(Math.abs(R.me.d-gd))+' m';
+  $('ghostSec').textContent=gd===null?'after 1st race':R.me.d>=gd?'ahead of best':'behind best';
+  $('ghostGap').style.color=gd===null?'':R.me.d>=gd?'var(--go)':'var(--hot)';
+  drawScene(gd,ah&&ah.id,bh&&bh.id);
+  if(R.t>R.msgUntil){$('banner').className='';$('banner').textContent=''}
+}
+function finish(){
+  cancelAnimationFrame(raf); try{wake&&wake.release()}catch(e){}
+  const me={...YOU,fin:R.t,me:true};
+  R.bots.forEach(b=>{if(b.fin===null){const rate=Math.max(b.d/R.t,1);b.fin=R.t+(R.D-b.d)/rate}});
+  const res=[me,...R.bots].sort((a,b)=>a.fin-b.fin);
+  const place=res.findIndex(r=>r.me)+1;
+  res.forEach((r,i)=>S.points[r.id]=(S.points[r.id]||0)+PTS[i]);
+  R.me.trace.push(R.D);
+  const avgRpm=R.me.rpmN?R.me.rpmSum/R.me.rpmN:0;
+  const prev=S.best[S.dist]; const pb=!prev||R.t<prev.time;
+  if(pb&&!demo) S.best[S.dist]={time:R.t,trace:R.me.trace};
+  if(!demo) S.races.push({date:today(),dist:S.dist,time:Math.round(R.t),place,avgRpm,avgKmh:R.D/1000/(R.t/3600)});
+  save();
+  $('resTitle').textContent=place===1?'P1. You won!':'P'+place+' of 6';
+  $('resSub').textContent=`${S.dist} km in ${fmt(R.t)} · avg ${Math.round(avgRpm)} rpm · +${PTS[place-1]} points`+(demo?' · demo race, not saved':pb?' · new best, your ghost is updated':'');
+  $('resTable').innerHTML=res.map((r,i)=>`<tr><td class="${r.me?'me':''}">${i+1}</td><td class="${r.me?'me':''}"><span class="dot" style="background:${r.c}"></span>${r.name}</td><td class="n">${fmt(r.fin)}</td><td class="n">+${PTS[i]}</td></tr>`).join('');
+  $('resStand').innerHTML=standingsRows();
+  if(demo){res.forEach((r,i)=>S.points[r.id]-=PTS[i]);save();$('resStand').innerHTML=standingsRows()}
+  show('result'); beep(place===1?990:520,0.5);
+}
+$('pauseBtn').onclick=()=>{R.paused=!R.paused;$('pauseBtn').textContent=R.paused?'Resume':'Pause';if(R.paused)flash('Paused','on',1e9);else{$('banner').className='';R.msgUntil=0}};
+$('quitBtn').onclick=()=>{if($('quitBtn').dataset.sure){cancelAnimationFrame(raf);delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon';show('lobby');drawLobby();return}
+  $('quitBtn').dataset.sure=1;$('quitBtn').textContent='Tap again';setTimeout(()=>{delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon'},3000)};
+$('startBtn').onclick=startRace;
+$('backBtn').onclick=()=>{show('lobby');drawLobby()};
+drawLobby();
+window.__test={get R(){return R},setRpm:v=>rpm=v};
+}
+</script>
+</body></html>
