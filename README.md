@@ -57,6 +57,8 @@ No sensor? Tap **Demo mode** to try the game with a slider. Demo races are not s
 
 Everything is saved **only in your browser on your device** (localStorage). Nothing is sent anywhere. A race is saved only when you finish it; abandoned and demo races are not saved.
 
+**Progress & ride log** (button under Start race) records every ride of a minute or more, finished or stopped early, with your cadence every 5 seconds. It charts your average cadence per ride and overlays any two rides' cadence over time. Use **Copy CSV** for a spreadsheet, or **Copy full backup** and paste it somewhere safe. **Restore** puts a backup back.
+
 To keep your history, always open the game in the same browser on the same device, and don't clear that browser's website data.
 
 The page loads its fonts from Google Fonts. That's its only outside request.

@@ -98,6 +98,7 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
   </div>
 
   <button id="startBtn">Start race</button>
+  <button id="progBtn" class="alt" style="width:100%;margin-top:8px">Progress &amp; ride log</button>
 
   <div class="card" style="margin-top:12px">
     <h2>Season standings</h2>
@@ -182,6 +183,35 @@ td.n{text-align:right;font-family:"Barlow Condensed","Arial Narrow",sans-serif;f
 #result .sub{color:var(--dim);margin:0 0 14px}
 #result td.me{color:var(--warn);font-weight:700}
 </style>
+<style>
+#progress h1{font-size:40px;line-height:1;margin:8px 0 12px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stats div{background:var(--panel);border-radius:12px;padding:8px}
+.stats b{display:block;font:800 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+.stats small{color:var(--dim);font-size:12px;line-height:1.1;display:block}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;touch-action:pan-y;font-family:Barlow,sans-serif}
+#pTip{position:absolute;z-index:4;pointer-events:none;background:#0c0810;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.35;white-space:nowrap}
+#pTip i,#pLegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+#pLegend{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--ink);margin-top:6px}
+.chart select{width:100%;min-height:40px;margin-top:6px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;font:15px Barlow,sans-serif;padding:0 8px}
+#progress textarea{width:100%;height:90px;margin-top:8px;font:11px monospace;background:var(--bg);color:var(--dim);border:1px solid var(--line);border-radius:8px}
+</style>
+<section id="progress" class="hide">
+  <h1>Progress</h1>
+  <div class="stats" id="pStats"></div>
+  <div class="card chart"><h2>Average cadence per ride</h2><svg id="pTrend" viewBox="0 0 340 160" aria-label="Average cadence per ride over time"></svg><p class="note">Tap a dot to show that ride below.</p></div>
+  <div class="card chart"><h2>Cadence over time</h2><svg id="pCmp" viewBox="0 0 340 160" aria-label="Cadence over time for two rides"></svg><div id="pLegend"></div>
+    <select id="pSelA" aria-label="This ride"></select><select id="pSelB" aria-label="Compare with"></select></div>
+  <div class="card"><h2>Ride log</h2><table><thead><tr style="color:var(--dim);font-size:12px"><td>Date</td><td>Dist</td><td class="n" style="font-size:12px">Time</td><td class="n" style="font-size:12px">Avg</td><td class="n" style="font-size:12px">Max</td><td class="n" style="font-size:12px">Drops</td></tr></thead><tbody id="pTable"></tbody></table>
+    <p class="note">rpm. * = stopped early. Drops = times the sensor went quiet for 2.5 s+.</p></div>
+  <div class="card"><h2>Your data</h2><p class="note" style="margin:0 0 8px">Saved only in this browser. Copy a backup now and then, and paste it somewhere safe (Notes, email to yourself).</p>
+    <div class="row"><button id="csvBtn" class="alt">Copy CSV</button><button id="jsonBtn" class="alt">Copy full backup</button><button id="restoreBtn" class="alt">Restore</button></div>
+    <textarea id="pIO" class="hide"></textarea></div>
+  <div id="pTip" class="hide"></div>
+  <button id="progBack" style="width:100%">Back to lobby</button>
+</section>
+
 <section id="result" class="hide">
   <h1 id="resTitle">P1</h1>
   <p class="sub" id="resSub"></p>
@@ -218,6 +248,7 @@ let S=load()||{};
 S.points=S.points||Object.fromEntries([YOU,...BOTS].map(r=>[r.id,0]));
 S.races=S.races||[]; S.best=S.best||{}; S.dist=S.dist||20; S.diff=S.diff||1;
 S.view=S.view||'3d'; S.steer=S.steer||'touch'; S.gear=S.gear||0.5;
+if(!S.rides){S.rides=S.races.map(r=>({...r,ts:null,done:true,km:r.dist,s:null}));save()}
 K=S.gear;
 
 function baseline(){ // km/h, from last 3 finished races
@@ -299,7 +330,7 @@ let held=false;
 setInterval(()=>{
   if(demo) return;
   const q=performance.now()-lastChange;
-  if(q>2500&&rpm>0&&!held){held=true;slog(['gap',Math.round(performance.now()),Math.round(rpm)]);
+  if(q>2500&&rpm>0&&!held){held=true;if(R&&!R.paused)R.me.gaps=(R.me.gaps||0)+1;slog(['gap',Math.round(performance.now()),Math.round(rpm)]);
     if(rpm>=85&&R&&!$('race').classList.contains('hide'))flash('Sensor lost count at '+Math.round(rpm)+' rpm. Speed held, keep going.','on',3)}
   if(q<=2500) held=false;
   if(q>8000) rpm=0; else if(q>5000) rpm=rpm*0.75<5?0:rpm*0.75;
@@ -680,6 +711,98 @@ function draw3d(gd){
 }
 
 function botMult0(b){return b.lastM||1}
+// ---------- ride log & progress (v5.3) ----------
+// S.rides: every non-demo ride of 1 min or more, finished or abandoned, with cadence sampled every 5 s.
+function logRide(done,place){
+  if(demo||!R||R.t<60) return;
+  const m=R.me, s=m.samples||[];
+  S.rides.push({ts:new Date().toISOString(),date:today(),dist:S.dist,done,place:place||null,km:+(m.d/1000).toFixed(3),time:Math.round(R.t),
+    avgRpm:m.rpmN?Math.round(m.rpmSum/m.rpmN):0,maxRpm:Math.round(m.maxRpm||0),avgKmh:+(m.d/1000/(R.t/3600)).toFixed(1),
+    gear:K,view:S.view,steer:S.steer,sensor:(dev&&dev.name)||'',mode:speedMode?'speed':'cadence',gaps:m.gaps||0,s});
+  save();
+}
+const CA='#cc8a0c', CB='#4a8fe0'; // validated on #241829 (dataviz validator)
+let PG={a:null,b:null};
+function rideLabel(r){return `${r.date} · ${r.dist} km${r.done?'':' (stopped)'} · ${r.avgRpm} rpm`}
+function svgLine(pts,col){return pts.length?`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`:''}
+function axes(W,H,L,B,T,ymax,yl,xticks){
+  let g='';
+  for(let i=0;i<=4;i++){const v=ymax*i/4,y=H-B-(H-B-T)*i/4;g+=`<line x1="${L}" x2="${W-6}" y1="${y}" y2="${y}" stroke="#3d2a44" stroke-width="1"/><text x="${L-5}" y="${y+3.5}" text-anchor="end" font-size="10" fill="#b59fae">${Math.round(v)}</text>`}
+  xticks.forEach(([x,t])=>g+=`<text x="${x}" y="${H-B+14}" text-anchor="middle" font-size="10" fill="#b59fae">${t}</text>`);
+  return g+`<text x="${L}" y="${T-6}" font-size="10" fill="#b59fae">${yl}</text>`;
+}
+function smooth(s){return s.map((v,i)=>{const a=s.slice(Math.max(0,i-2),i+3);return a.reduce((x,y)=>x+y,0)/a.length})}
+function drawProgress(){
+  const rides=S.rides;
+  const km=rides.reduce((a,r)=>a+(r.km||0),0), sec=rides.reduce((a,r)=>a+(r.time||0),0), last5=rides.slice(-5);
+  $('pStats').innerHTML=[[rides.length,'rides'],[km.toFixed(1),'km'],[(sec/3600).toFixed(1),'hours'],[last5.length?Math.round(last5.reduce((a,r)=>a+r.avgRpm,0)/last5.length):'–','rpm, last 5']]
+    .map(([v,l])=>`<div><b>${v}</b><small>${l}</small></div>`).join('');
+  // trend: average cadence per ride
+  const W=340,H=160,L=30,B=22,T=18, tr=$('pTrend');
+  if(!rides.length){tr.innerHTML=`<text x="170" y="80" text-anchor="middle" font-size="13" fill="#b59fae">Finish a ride to start your log</text>`;}
+  else{
+    const ymax=Math.max(100,Math.ceil(Math.max(...rides.map(r=>r.avgRpm))/20)*20), n=rides.length;
+    const X=i=>n===1?(L+W-6)/2:L+8+(W-6-L-16)*i/(n-1), Y=v=>H-B-(H-B-T)*v/ymax;
+    const pts=rides.map((r,i)=>[X(i),Y(r.avgRpm)]);
+    const ticks=n===1?[[X(0),rides[0].date.slice(5)]]:[[X(0),rides[0].date.slice(5)],[X(n-1),rides[n-1].date.slice(5)]];
+    tr.innerHTML=axes(W,H,L,B,T,ymax,'avg rpm per ride',ticks)+svgLine(pts,CA)+
+      pts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${rides[i]===PG.a?6:4.5}" fill="${CA}" stroke="#241829" stroke-width="2"/>`).join('');
+    tr.onpointermove=tr.onpointerdown=e=>{
+      const bx=tr.getBoundingClientRect(), x=(e.clientX-bx.left)/bx.width*W; let k=0;
+      pts.forEach((p,i)=>{if(Math.abs(p[0]-x)<Math.abs(pts[k][0]-x))k=i});
+      const r=rides[k]; tip(tr,pts[k][0]/W,pts[k][1]/H,`<b>${r.date}</b> ${r.dist} km${r.done?'':' (stopped)'}<br>${r.avgRpm} rpm avg · ${r.maxRpm||'–'} max<br>${fmt(r.time)} · ${r.avgKmh} km/h`);
+      if(e.type==='pointerdown'){PG.a=r;drawProgress()}
+    };
+    tr.onpointerleave=()=>$('pTip').classList.add('hide');
+  }
+  // compare: cadence over time, two rides
+  const withS=rides.filter(r=>r.s&&r.s.length>1);
+  if(!PG.a||!PG.a.s) PG.a=withS[withS.length-1]||null;
+  if(PG.b===undefined||PG.b===PG.a||(PG.b&&!withS.includes(PG.b))) PG.b=null;
+  if(PG.b===null&&PG.a){const same=withS.filter(r=>r!==PG.a&&r.dist===PG.a.dist);PG.b=same[same.length-1]||withS.filter(r=>r!==PG.a).pop()||null}
+  const opt=sel=>withS.map((r,i)=>`<option value="${i}"${r===sel?' selected':''}>${rideLabel(r)}</option>`).join('');
+  $('pSelA').innerHTML=opt(PG.a); $('pSelB').innerHTML='<option value="-1">(none)</option>'+opt(PG.b);
+  const cv=$('pCmp');
+  if(!PG.a){cv.innerHTML=`<text x="170" y="80" text-anchor="middle" font-size="13" fill="#b59fae">Cadence traces start with your next ride</text>`;$('pLegend').innerHTML='';}
+  else{
+    const sets=[[PG.a,CA,'This ride'],...(PG.b?[[PG.b,CB,'Compare']]:[])];
+    const tmax=Math.max(...sets.map(([r])=>r.s.length*5)), ymax=Math.max(100,Math.ceil(Math.max(...sets.flatMap(([r])=>r.s))/20)*20);
+    const X=t=>L+(W-6-L)*t/tmax, Y=v=>H-B-(H-B-T)*v/ymax, mins=Math.max(1,Math.ceil(tmax/60/4/5)*5);
+    const ticks=[];for(let m=0;m*60<=tmax;m+=mins)ticks.push([X(m*60),m+' min']);
+    cv.innerHTML=axes(W,H,L,B,T,ymax,'rpm',ticks)+sets.map(([r,c])=>svgLine(smooth(r.s).map((v,i)=>[X(i*5),Y(v)]),c)).join('')+'<line id="pCross" y1="18" y2="138" stroke="#b59fae" stroke-width="1" visibility="hidden"/>';
+    $('pLegend').innerHTML=sets.map(([r,c,l])=>`<span><i style="background:${c}"></i>${l}: ${r.date}, ${r.avgRpm} rpm avg</span>`).join('');
+    cv.onpointermove=cv.onpointerdown=e=>{
+      const bx=cv.getBoundingClientRect(), x=(e.clientX-bx.left)/bx.width*W, t=clamp((x-L)/(W-6-L)*tmax,0,tmax), i=Math.round(t/5);
+      const ln=$('pCross');ln.setAttribute('x1',X(i*5));ln.setAttribute('x2',X(i*5));ln.setAttribute('visibility','visible');
+      tip(cv,X(i*5)/W,0.15,`<b>${fmt(i*5)}</b>`+sets.map(([r,c,l])=>`<br><i style="background:${c}"></i>${l}: ${r.s[i]!=null?r.s[i]+' rpm':'–'}`).join(''));
+    };
+    cv.onpointerleave=()=>{$('pTip').classList.add('hide');const ln=$('pCross');ln&&ln.setAttribute('visibility','hidden')};
+  }
+  // table
+  $('pTable').innerHTML=rides.slice().reverse().map(r=>`<tr><td>${r.date}</td><td>${r.dist} km${r.done?'':'*'}</td><td class="n">${fmt(r.time)}</td><td class="n">${r.avgRpm}</td><td class="n">${r.maxRpm||'–'}</td><td class="n">${r.gaps==null?'–':r.gaps}</td></tr>`).join('')||'<tr><td style="color:var(--dim)">No rides yet</td></tr>';
+}
+function tip(svg,fx,fy,html){
+  const t=$('pTip'), w=svg.parentElement; if(t.parentElement!==w) w.appendChild(t); t.innerHTML=html; t.classList.remove('hide');
+  const sb=svg.getBoundingClientRect(), wb=w.getBoundingClientRect(), W=w.clientWidth, x=fx*sb.width+sb.left-wb.left, y=fy*sb.height+sb.top-wb.top;
+  t.style.left=Math.max(4,Math.min(W-t.offsetWidth-4,x-t.offsetWidth/2))+'px'; t.style.top=Math.max(0,y-t.offsetHeight-12)+'px';
+}
+$('pSelA').onchange=e=>{PG.a=S.rides.filter(r=>r.s&&r.s.length>1)[+e.target.value];drawProgress()};
+$('pSelB').onchange=e=>{const v=+e.target.value;PG.b=v<0?false:S.rides.filter(r=>r.s&&r.s.length>1)[v];drawProgress()};
+$('progBtn').onclick=()=>{show('progress');PG={a:null,b:null};drawProgress()};
+$('progBack').onclick=()=>{show('lobby');drawLobby()};
+function copyText(t,btn,label){$('pIO').value=t;$('pIO').classList.remove('hide');try{navigator.clipboard.writeText(t).then(()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent=label,2000)}).catch(()=>{})}catch(e){}}
+$('csvBtn').onclick=()=>copyText('date,start,distance_km,finished,place,ridden_km,time_s,avg_rpm,max_rpm,avg_kmh,gear_kmh_per_rpm,sensor,mode,dropouts\n'+
+  S.rides.map(r=>[r.date,r.ts||'',r.dist,r.done?1:0,r.place||'',r.km,r.time,r.avgRpm,r.maxRpm||'',r.avgKmh,r.gear||'',(r.sensor||'').replace(/,/g,' '),r.mode||'',r.gaps==null?'':r.gaps].join(',')).join('\n'),$('csvBtn'),'Copy CSV');
+$('jsonBtn').onclick=()=>copyText(JSON.stringify(S),$('jsonBtn'),'Copy full backup');
+$('restoreBtn').onclick=()=>{
+  const box=$('pIO'); if(box.classList.contains('hide')||!box.value.trim().startsWith('{')){box.value='';box.classList.remove('hide');box.placeholder='Paste a full backup here, then tap Restore again.';box.focus();return}
+  let d;try{d=JSON.parse(box.value)}catch(e){alert('That is not a valid backup.');return}
+  if(!d.points||!Array.isArray(d.races)){alert('That is not a Pedal League backup.');return}
+  if(!confirm('Replace everything on this phone (points, races, ghosts, ride log) with this backup?'))return;
+  localStorage.setItem(KEY,JSON.stringify(d)); location.reload();
+};
+
+
 function startRace(){
   if(!demo&&!dev){setSensor('Connect your sensor, or tap Demo mode to try it.','bad');return}
   try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
@@ -693,7 +816,7 @@ function startRace(){
   initScene(); initV3(); if(S.steer==='tilt')askTilt(); tiltZero=tiltG; applyView(); show('race'); R.last=performance.now(); raf=requestAnimationFrame(tick);
   flash('GO! '+S.dist+' km of open highway.','on',3);
 }
-function show(id){['lobby','race','result'].forEach(s=>$(s).classList.toggle('hide',s!==id));window.scrollTo(0,0)}
+function show(id){['lobby','race','result','progress'].forEach(s=>$(s).classList.toggle('hide',s!==id));window.scrollTo(0,0)}
 function flash(t,cls,sec){const b=$('banner');b.textContent=t;b.className=cls;R.msgUntil=R.t+sec}
 function ghostAt(t){const g=R.ghost;if(!g)return null;const i=t/2,a=Math.floor(i);if(a>=g.trace.length-1)return R.D;const f=i-a;return g.trace[a]*(1-f)+g.trace[a+1]*f}
 function tick(now){
@@ -703,6 +826,8 @@ function tick(now){
     let v=rpm*K/3.6; if(is3d()) v=ride3d(v,dt); R.me.v=v; R.me.d=Math.min(R.D,R.me.d+v*dt);
     if(rpm>0){R.me.rpmSum+=rpm*dt;R.me.rpmN+=dt}
     if(R.t-R.lastSample>=2){R.lastSample+=2;R.me.trace.push(Math.round(R.me.d))}
+    if(R.t-(R.sampT||0)>=5){R.sampT=(R.sampT||0)+5;(R.me.samples=R.me.samples||[]).push(Math.round(rpm))}
+    if(rpm>(R.me.maxRpm||0)&&rpm<220)R.me.maxRpm=rpm;
     for(const b of R.bots){
       if(b.fin!==null) continue;
       if(Math.random()<dt) noiseStep(b);
@@ -760,6 +885,7 @@ function finish(){
   const prev=S.best[S.dist]; const pb=!prev||R.t<prev.time;
   if(pb&&!demo) S.best[S.dist]={time:R.t,trace:R.me.trace};
   if(!demo) S.races.push({date:today(),dist:S.dist,time:Math.round(R.t),place,avgRpm,avgKmh:R.D/1000/(R.t/3600)});
+  logRide(true,place);
   save();
   $('resTitle').textContent=place===1?'P1. You won!':'P'+place+' of 6';
   $('resSub').textContent=`${S.dist} km in ${fmt(R.t)} · avg ${Math.round(avgRpm)} rpm · +${PTS[place-1]} points`+(demo?' · demo race, not saved':pb?' · new best, your ghost is updated':'');
@@ -769,7 +895,7 @@ function finish(){
   show('result'); beep(place===1?990:520,0.5);
 }
 $('pauseBtn').onclick=()=>{R.paused=!R.paused;tiltZero=tiltG;$('pauseBtn').textContent=R.paused?'Resume':'Pause';if(R.paused)flash('Paused','on',1e9);else{$('banner').className='';R.msgUntil=0}};
-$('quitBtn').onclick=()=>{if($('quitBtn').dataset.sure){cancelAnimationFrame(raf);delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon';show('lobby');drawLobby();return}
+$('quitBtn').onclick=()=>{if($('quitBtn').dataset.sure){cancelAnimationFrame(raf);logRide(false);delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon';show('lobby');drawLobby();return}
   $('quitBtn').dataset.sure=1;$('quitBtn').textContent='Tap again';setTimeout(()=>{delete $('quitBtn').dataset.sure;$('quitBtn').textContent='Abandon'},3000)};
 $('startBtn').onclick=startRace;
 $('viewBtn').onclick=()=>{if(is3d())S.view='side';else{initV3();if(V3.broken){flash('3D view is not available on this device.','red',3);return}S.view='3d'}save();applyView()};
